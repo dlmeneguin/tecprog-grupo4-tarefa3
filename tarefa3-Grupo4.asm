@@ -6,10 +6,13 @@ global _start
 section .data
     msg_entrada db "Digite o nome do arquivo de entrada: ", 0
     msg_saida   db "Digite o nome do arquivo de saída: ", 0
+    msg_erro db "Um erro ocorreu.", 10, 0
+    tam_max equ 1024
+
 
 section .bss
-    nome_entrada resb 256
-    nome_saida   resb 256
+    nome_entrada resb tam_max
+    nome_saida   resb tam_max
     byte_arq     resb 1
     buffer_hex   resb 16
     descr_entrada resq 1
@@ -19,15 +22,107 @@ section .bss
 section .text
 
 _start:
-    ; TODO: solicitar e ler nome do arquivo de entrada
-    ; TODO: solicitar e ler nome do arquivo de saída
+    ; Solicita e lê o nome do arquivo de entrada
+    push msg_entrada
+    call escreve_string
+    add rsp, 8
+
+    push tam_max
+    push nome_entrada
+    call le_string
+    add rsp, 16
+
+    ; Solicita e lê o nome do arquivo de saída
+    push msg_saida
+    call escreve_string
+    add rsp, 8
+
+    push tam_max
+    push nome_saida
+    call le_string
+    add rsp, 16
+
+    jmp fim_programa
     ; TODO: abrir arquivos usando abre_arquivo
     ; TODO: loop de leitura byte a byte
     ; TODO: determinar se a sequência UTF-8 possui 1, 2, 3 ou 4 bytes
     ; TODO: combinar bits para reconstruir o code point
     ; TODO: chamar gera_string_hexadecimal e grava_string_arquivo
     ; TODO: fechar os arquivos e encerrar com sys_exit
-    jmp fim_programa
+
+; ---------------------------------------------------------------------------
+; le_string
+; Lê uma string da StdIn
+; Argumentos: buffer_string -> endereço alocado para receber a string
+;             tam_max -> inteiro que representa o limite do buffer
+; Retorno: (RAX) quantidade de caracteres lidos
+; ---------------------------------------------------------------------------
+le_string:
+    push rbp
+    mov rbp, rsp
+
+    xor rdi, rdi
+    mov r9, [rbp + 24] ; Guarda o tam_max
+    dec r9 ; Garante que aponta pro último caractere do buffer caso todo seu espaço seja utilizado
+    mov rsi, [rbp + 16] ; Guarda o endereço do buffer
+    mov rdx, 1 ; Garante que a string é lida byte por byte
+    mov r8, 0 ; Contador de caracteres lidos até o momento
+
+    ; Le os caracteres da string lida byte por byte até chegar num LF ou no tamanho máximo
+    .loop:
+        xor rax, rax
+        cmp r8, r9 ; Se tiver chegado no limite, finaliza
+        jz .fim
+        syscall
+
+        ; Se rax for zero, chegou no fim do arquivo. Se for negativo, dá erro
+        cmp rax, 0
+        jl erro
+        jz .fim
+
+        ; Se for LF, finaliza
+        cmp byte [rsi], 10
+        jz .fim
+
+        ; Avança o ponteiro do buffer e o contador de caracteres
+        inc rsi
+        inc r8
+        jmp .loop
+
+    .fim:
+        mov byte [rsi], 0 ; Coloca NUL apos o último caractere
+        mov rax, r8 ; Faz RAX retornar o número de caracteres
+        mov rsp, rbp
+        pop rbp
+        ret
+
+; ---------------------------------------------------------------------------
+; escreve_string
+; Escreve uma string na StdOut
+; Argumentos: msg -> endereço da mensagem
+; ---------------------------------------------------------------------------
+escreve_string:
+    push rbp
+    mov rbp, rsp
+
+    mov rdx, 0 ; Guarda o tamanho da string
+    mov rsi, [rbp + 16] ; Guarda o endereço da mensagem
+
+    ; Calcula o tamanho da string
+    .loop:
+        cmp byte [rsi + rdx], 0 ; Se não estiver no final da string, incrementa
+        jz .print
+        inc rdx
+        jmp .loop
+
+    .print:
+        mov rax, 1
+        mov rdi, 1
+        syscall
+
+    mov rsp, rbp
+    pop rbp
+    ret
 
 ; Retorna o ponteiro da string no rax e o tamanho dela no rdx
 gera_string_hexadecimal:
@@ -199,3 +294,16 @@ gera_int_unicode:
     .pronto:
         push rsi
         ret
+
+erro:
+    push msg_erro
+    call escreve_string
+    add rsp, 8
+    mov rax, 60
+    mov rdi, 1
+    syscall
+
+fim_programa:
+    mov rax, 60
+    mov rdi, 0
+    syscall
