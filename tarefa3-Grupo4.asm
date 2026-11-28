@@ -42,13 +42,35 @@ _start:
     call le_string
     add rsp, 16
 
-    jmp fim_programa
-    ; TODO: abrir arquivos usando abre_arquivo
+    ; Abre o arquivo de entrada e armazena o descritor
+    push 0
+    push nome_entrada
+    call abre_arquivo
+    add rsp, 16
+    mov [descr_entrada], rax
+
+    ; Cria o arquivo de saida e armazena o descritor
+    push 577
+    push nome_saida
+    call abre_arquivo
+    add rsp, 16
+    mov [descr_saida], rax
+
     ; TODO: loop de leitura byte a byte
     ; TODO: determinar se a sequência UTF-8 possui 1, 2, 3 ou 4 bytes
     ; TODO: combinar bits para reconstruir o code point
     ; TODO: chamar gera_string_hexadecimal e grava_string_arquivo
-    ; TODO: fechar os arquivos e encerrar com sys_exit
+
+    ; Fecha os arquivos de entrada e saída e finaliza o programa
+    push qword [descr_entrada]
+    call fecha_arquivo
+    add rsp, 8
+
+    push qword [descr_saida]
+    call fecha_arquivo
+    add rsp, 8
+
+    jmp fim_programa
 
 ; ---------------------------------------------------------------------------
 ; le_string
@@ -123,6 +145,51 @@ escreve_string:
     mov rsp, rbp
     pop rbp
     ret
+
+; ---------------------------------------------------------------------------
+; abre_arquivo
+; Abre ou cria um arquivo com base nas flags recebidas
+; Argumentos: nome_arquivo -> nome do arquivo a ser aberto
+;             modo_abertura -> flags utilizadas na abertura do arquivo
+; Retorno: (RAX) descritor do arquivo aberto
+; ---------------------------------------------------------------------------
+abre_arquivo:
+    push rbp
+    mov rbp, rsp
+
+    mov rax, 2
+    mov rdi, [rbp + 16] ; Guarda o nome do arquivo
+    mov rsi, [rbp + 24] ; Guarda as flags de abertura
+    mov rdx, 438 ; Caso esteja criando um arquivo, setta as permissões(rw- para owner, grupo e usúario)
+    syscall
+
+    test rax, rax
+    js erro
+
+    mov rsp, rbp
+    pop rbp
+    ret
+
+; ---------------------------------------------------------------------------
+; fecha_arquivo
+; Fecha um arquivo pelo descriptor recebido
+; Argumentos: descritor_arquivo -> descriptor do arquivo a ser fechado
+; ---------------------------------------------------------------------------
+fecha_arquivo:
+    push rbp
+    mov rbp, rsp
+
+    mov rax, 3
+    mov rdi, [rbp + 16] ; Guarda o descriptor
+    syscall
+
+    test rax, rax
+    jnz erro
+
+    mov rsp, rbp
+    pop rbp
+    ret
+
 
 ; Retorna o ponteiro da string no rax e o tamanho dela no rdx
 gera_string_hexadecimal:
