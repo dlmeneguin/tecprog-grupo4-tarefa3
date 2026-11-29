@@ -1,11 +1,16 @@
-# O Makefile abaixo implementa os alvos make all, run e clean:
+# O Makefile abaixo implementa os alvos make all, run, test e clean:
 
-# Gera o os objetos .o de 64 bits:
+# Gera o objetos .o de 64 bits:
 FLAGS = -f elf64
 # O código-fonte do projeto:
 SRC = tarefa3-Grupo4.asm
 # Objetos .o do código-fonte do projeto:
 OBJETOS = $(SRC:.asm=.o)
+# Testes .txt divididos entre entradas e saídas esperadas
+TESTES = $(wildcard testes/*.txt)
+SAIDAS = $(wildcard testes/*saida.txt)
+ENTRADAS = $(filter-out $(SAIDAS),$(TESTES))
+NOMES = $(notdir $(ENTRADAS:%.txt=%))
 # Nome do executável do projeto:
 PROGRAMA = tarefa3
 
@@ -24,9 +29,17 @@ $(PROGRAMA): $(OBJETOS)
 run: $(PROGRAMA)
 	./$(PROGRAMA)
 
-# Remove os .o e executáveis gerados
+# Remove os .o, executáveis e saídas geradas
 clean:
-	rm -f $(OBJETOS) $(PROGRAMA)
+	rm -rf $(OBJETOS) $(PROGRAMA) resultados
+
+# Compila o .asm e roda a bateria de testes em ENTRADAS
+test: $(PROGRAMA)
+	@mkdir -p resultados
+	@for name in $(NOMES); do \
+		printf 'testes/%s.txt\nresultados/%s.txt\n' $$name $$name | ./$(PROGRAMA) > /dev/null; \
+		diff -q resultados/$${name}.txt testes/$${name}_saida.txt  && echo "$${name}: PASSOU" || echo "$${name}: FALHOU"; \
+	done
 
 # Receitas falsas pros alvos de interface
-.PHONY: all run clean
+.PHONY: all run test clean
