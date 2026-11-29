@@ -14,14 +14,14 @@ NOMES = $(notdir $(ENTRADAS:%.txt=%))
 # Nome do executável do projeto:
 PROGRAMA = tarefa3
 
-# O alvo padrão, compila o arquivo .asm
+# O alvo padrão, monta o arquivo .asm
 all: $(PROGRAMA)
 
 # Alvo do executável, linka o .o
 $(PROGRAMA): $(OBJETOS)
 	ld -o $@ $^
 
-# Alvo dos .asm, compila com nasm
+# Alvo dos .asm, monta com nasm
 %.o: %.asm
 	nasm $(FLAGS) $< -o $@
 

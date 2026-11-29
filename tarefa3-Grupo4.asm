@@ -448,7 +448,7 @@ le_caractere_arquivo:
     jz .eof
 
     ; Verifica quantos bytes devem lidos, no total
-    push [rsi]
+    push qword [rsi]
     call n_bytes_caractere
     mov r9, rax             ; Iterador no loop
     mov rbx, rax            ; Guarda o total de bytes lidos
