@@ -327,7 +327,7 @@ gera_int_unicode:
     inc rdx
     ; Se só tiver um byte, ele já é o code point
     cmp r8, 1
-    jz .pronto
+    jle .pronto
     ; Se tiver mais de um, meu primeiro byte terá 7-n bits úteis
     mov rcx, 7
     sub rcx, r8
@@ -360,6 +360,76 @@ gera_int_unicode:
 
     .pronto:
         push rsi
+        ret
+
+; ----------------------------------------------------------------------
+; Lê todos os bytes referentes a um caractere
+; Argumentos: descritor do arquivo
+;             endereço de memória em que se guarda o que foi lido
+; Retorno: (RAX) número de bytes lidos (1 a 4)
+; ----------------------------------------------------------------------
+le_byte_arquivo:
+    
+    ; Mantém uma pilha temporária durante a execução da função
+    push rbp
+    mov rbp, rsp
+
+    ; Lê o primeiro byte
+    xor rax, rax
+    mov rdi, [rsp + 16]     ; Guarda o descritor do arquivo
+    mov rsi, [rsp + 24]     ; Guarda o endereço do buffer
+    mov rdx, 1
+    syscall
+    cmp rax, 0              ; Se for zero, chegou no fim do arquivo
+    jz .fim
+
+    ; Verifica quantos bytes devem ser lidos, no total
+    push byte [rsi]         ; VERIFICAR SE A SINTAXE ESTÁ CERTA
+    call n_bytes_caractere
+
+    ; Lê os bytes que faltam
+    dec rax                 ; rax guarda quantos bytes faltam ler
+    cmp rax, 0              ; Se for zero, já leu todos os bytes necessários
+    jz .fim
+    mov rdx, rax
+    xor rax, rax
+    mov rdi, [rsp + 16]     ; VERIFICAR SE A ORDEM DA PILHA NÃO FOI ALTERADA PARA NÃO COLOCAR O VALOR ERRADO
+    mov rsi, [rsp + 24]
+    inc rsi                 ; Evita sobrescrever o caractere já lido - VERIFICAR SE ESSA LÓGICA ESTÁ CERTA
+    syscall
+    inc rax                 ; Atualiza o número de bytes lidos no total (syscall define rax := n -1)
+
+    .fim:
+        pop rbp             ; VERIFICAR SE GERENCIAMENTO DA PILHA ESTÁ CORRETO
+        pop r8
+        times 2 pop rcx     ; Retira os parâmetros dessa subrotina da pilha
+        push r8             ; Devolve o endereço de retorno na _start
+        ret
+
+; ----------------------------------------------------
+; Escreve o codepoint no arquivo de saída
+; Argumentos: descritor do arquivo
+;             endereço na memória do buffer
+; ----------------------------------------------------
+grava_string_arquivo:
+
+    ; Gerencia a pilha
+    pop r8
+    pop rdi                 ; Recebe o descritor do arquivo
+    pop rsi                 ; Recebe o endereço do buffer
+    mov rdx, 1
+
+    ; Escreve os caracteres != \0 no arquivo
+    .loop:
+        mov rax, [rsi]
+        cmp rax, 0          ; Verifica se é o caractere nulo; sem sim, sai do loop
+        jz .fim
+        syscall             ; Escreve o caractere atual no arquivo
+        inc rsi             ; Atualiza o endereço para o próximo caractere
+        jmp .loop
+
+    .fim:
+        push r8
         ret
 
 erro:
