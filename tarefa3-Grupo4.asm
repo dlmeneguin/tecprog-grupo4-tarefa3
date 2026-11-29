@@ -1,19 +1,21 @@
-
-; Esqueleto NASM x86-64 Linux
-
+default rel
 global _start
 
 section .data
     msg_entrada db "Digite o nome do arquivo de entrada: ", 0
     msg_saida   db "Digite o nome do arquivo de saída: ", 0
     msg_erro db "Um erro ocorreu.", 10, 0
+    msg_erro_abrir_arquivo: db "Erro na abertura do arquivo, verifique o nome fornecido e em qual diretório ele está", 10, 0
+    msg_erro_fechar_arquivo: db "Erro no fechamento do arquivo", 10, 0
+    msg_erro_leitura_terminal: db "Erro na leitura da string no terminal", 10, 0
+    msg_erro_leitura_arquivo: db "Erro na leitura no arquivo", 10, 0
     tam_max equ 1024
 
 
 section .bss
     nome_entrada resb tam_max
     nome_saida   resb tam_max
-    byte_arq     resb 1
+    byte_arq     resq 1
     buffer_hex   resb 16
     descr_entrada resq 1
     descr_saida   resq 1
@@ -25,50 +27,64 @@ _start:
     ; Solicita e lê o nome do arquivo de entrada
     push msg_entrada
     call escreve_string
-    add rsp, 8
 
     push tam_max
     push nome_entrada
     call le_string
-    add rsp, 16
 
     ; Solicita e lê o nome do arquivo de saída
     push msg_saida
     call escreve_string
-    add rsp, 8
 
     push tam_max
     push nome_saida
     call le_string
-    add rsp, 16
 
     ; Abre o arquivo de entrada e armazena o descritor
     push 0
     push nome_entrada
     call abre_arquivo
-    add rsp, 16
     mov [descr_entrada], rax
 
     ; Cria o arquivo de saida e armazena o descritor
     push 577
     push nome_saida
     call abre_arquivo
-    add rsp, 16
     mov [descr_saida], rax
 
-    ; TODO: loop de leitura byte a byte
-    ; TODO: determinar se a sequência UTF-8 possui 1, 2, 3 ou 4 bytes
-    ; TODO: combinar bits para reconstruir o code point
-    ; TODO: chamar gera_string_hexadecimal e grava_string_arquivo
+    .loop:
+        ; Lê todos os bytes referentes ao próximo caractere do arquivo de entrada
+        push byte_arq
+        push qword [descr_entrada]
+        call le_caractere_arquivo
+        cmp rax, 0              ; Verifica se chegou no fim do arquivo
+        jz .fim
+
+        ; Gera o codepoint do caractere lido
+        push byte_arq
+        push rax                ; rax := número de bytes lidos
+        call gera_int_unicode
+
+        ; Gera a string com a representação hexadecimal
+        push buffer_hex
+        push rax                ; rax := codepoint do caractere
+        call gera_string_hexadecimal
+
+        ; Imprime essa string no arquivo de saída
+        push buffer_hex
+        push qword [descr_saida]
+        call grava_string_arquivo
+    
+        jmp .loop
+
+    .fim:
 
     ; Fecha os arquivos de entrada e saída e finaliza o programa
     push qword [descr_entrada]
     call fecha_arquivo
-    add rsp, 8
 
     push qword [descr_saida]
     call fecha_arquivo
-    add rsp, 8
 
     jmp fim_programa
 
@@ -90,7 +106,7 @@ le_string:
     mov rdx, 1 ; Garante que a string é lida byte por byte
     mov r8, 0 ; Contador de caracteres lidos até o momento
 
-    ; Le os caracteres da string lida byte por byte até chegar num LF ou no tamanho máximo
+    ; Le os caracteres da string byte por byte até chegar num LF ou no tamanho máximo
     .loop:
         xor rax, rax
         cmp r8, r9 ; Se tiver chegado no limite, finaliza
@@ -99,10 +115,14 @@ le_string:
 
         ; Se rax for zero, chegou no fim do arquivo. Se for negativo, dá erro
         cmp rax, 0
-        jl erro
+        jge .leitura_valida
+        push msg_erro_leitura_terminal
+        call erro
+
+    .leitura_valida:
         jz .fim
 
-        ; Se for LF, finaliza
+        ; Se for LF, finaliza; o \n será sobrescrito pelo caractere nulo em .fim
         cmp byte [rsi], 10
         jz .fim
 
@@ -114,8 +134,10 @@ le_string:
     .fim:
         mov byte [rsi], 0 ; Coloca NUL apos o último caractere
         mov rax, r8 ; Faz RAX retornar o número de caracteres
-        mov rsp, rbp
         pop rbp
+        pop r8
+        times 2 pop rcx ; Retira os argumentos recebidos da pilha
+        push r8 ; Devolve o endereço de retorno na _start
         ret
 
 ; ---------------------------------------------------------------------------
@@ -142,8 +164,10 @@ escreve_string:
         mov rdi, 1
         syscall
 
-    mov rsp, rbp
     pop rbp
+    pop r8
+    pop rcx             ; Retira o argumento recebido da lista
+    push r8             ; Devolve o endereço de retorno na _start
     ret
 
 ; ---------------------------------------------------------------------------
@@ -154,41 +178,43 @@ escreve_string:
 ; Retorno: (RAX) descritor do arquivo aberto
 ; ---------------------------------------------------------------------------
 abre_arquivo:
-    push rbp
-    mov rbp, rsp
+    pop r8
 
     mov rax, 2
-    mov rdi, [rbp + 16] ; Guarda o nome do arquivo
-    mov rsi, [rbp + 24] ; Guarda as flags de abertura
+    pop rdi ; Guarda o nome do arquivo
+    pop rsi ; Guarda as flags de abertura
     mov rdx, 438 ; Caso esteja criando um arquivo, setta as permissões(rw- para owner, grupo e usúario)
     syscall
 
     test rax, rax
-    js erro
+    jns .fim ; Se rax < 0, houve erro na abertura do arquivo
+    push msg_erro_abrir_arquivo
+    call erro
 
-    mov rsp, rbp
-    pop rbp
-    ret
+    .fim:
+        push r8
+        ret
 
 ; ---------------------------------------------------------------------------
 ; fecha_arquivo
 ; Fecha um arquivo pelo descriptor recebido
-; Argumentos: descritor_arquivo -> descriptor do arquivo a ser fechado
+; Argumentos: descritor_arquivo -> descritor do arquivo a ser fechado
 ; ---------------------------------------------------------------------------
 fecha_arquivo:
-    push rbp
-    mov rbp, rsp
+    pop r8
 
     mov rax, 3
-    mov rdi, [rbp + 16] ; Guarda o descriptor
+    pop rdi ; Guarda o descriptor
     syscall
 
     test rax, rax
-    jnz erro
+    jns .fim ; Se rax < 0, houve erro no fechamento do arquivo
+    push msg_erro_fechar_arquivo
+    call erro
 
-    mov rsp, rbp
-    pop rbp
-    ret
+    .fim:
+        push r8
+        ret
 
 
 ; Retorna o ponteiro da string no rax e o tamanho dela no rdx
@@ -197,8 +223,8 @@ gera_string_hexadecimal:
     pop rsi
 
     ; Recolhe os parâmrtros
+    pop rcx ; inteiro codepoint a ser levado para base hexadecimal
     pop rax ; ponteiro do buffer
-    pop rcx ; inteiro
     ; Coloca o ponteiro no final, adiciona NUL e 0x0A
     add rax, 15
     mov byte [rax], 0
@@ -319,8 +345,8 @@ gera_int_unicode:
     pop rsi
 
     ; Recolhe os parâmetros
-    pop rdx ; Ponteiro do buffer
     pop r8 ; Inteiro
+    pop rdx ; Ponteiro do buffer
 
     ; Faz a análise do primeiro byte
     movzx rax, byte [rdx]
@@ -363,10 +389,11 @@ gera_int_unicode:
         ret
 
 ; ----------------------------------------------------------------------
-; Lê todos os bytes referentes a um caractere
+; Lê um byte do arquivo de entrada
 ; Argumentos: descritor do arquivo
-;             endereço de memória em que se guarda o que foi lido
-; Retorno: (RAX) número de bytes lidos (1 a 4)
+;             endereço de memória de byte_arq para salvar o que foi lido
+; Retorno: (RAX) número de bytes lidos
+;          byte_arq possui o que foi lido
 ; ----------------------------------------------------------------------
 le_byte_arquivo:
     
@@ -377,34 +404,78 @@ le_byte_arquivo:
     ; Lê o primeiro byte
     xor rax, rax
     mov rdi, [rsp + 16]     ; Guarda o descritor do arquivo
-    mov rsi, [rsp + 24]     ; Guarda o endereço do buffer
+    mov rsi, [rsp + 24]     ; Guarda o endereço de byte_arq
     mov rdx, 1
     syscall
-    cmp rax, 0              ; Se for zero, chegou no fim do arquivo
-    jz .fim
 
-    ; Verifica quantos bytes devem ser lidos, no total
-    push byte [rsi]         ; VERIFICAR SE A SINTAXE ESTÁ CERTA
-    call n_bytes_caractere
+    ; Identifica se houve algum erro
+    cmp rax, 0
+    jge .leitura_valida
+    push msg_erro_leitura_arquivo
+    call erro
 
-    ; Lê os bytes que faltam
-    dec rax                 ; rax guarda quantos bytes faltam ler
-    cmp rax, 0              ; Se for zero, já leu todos os bytes necessários
-    jz .fim
-    mov rdx, rax
-    xor rax, rax
-    mov rdi, [rsp + 16]     ; VERIFICAR SE A ORDEM DA PILHA NÃO FOI ALTERADA PARA NÃO COLOCAR O VALOR ERRADO
-    mov rsi, [rsp + 24]
-    inc rsi                 ; Evita sobrescrever o caractere já lido - VERIFICAR SE ESSA LÓGICA ESTÁ CERTA
-    syscall
-    inc rax                 ; Atualiza o número de bytes lidos no total (syscall define rax := n -1)
-
-    .fim:
-        pop rbp             ; VERIFICAR SE GERENCIAMENTO DA PILHA ESTÁ CORRETO
+    ; Restaura a pilha e retorna
+    .leitura_valida:
+        pop rbp
         pop r8
         times 2 pop rcx     ; Retira os parâmetros dessa subrotina da pilha
         push r8             ; Devolve o endereço de retorno na _start
         ret
+
+
+; ----------------------------------------------------------------------
+; Lê todos os bytes referentes a um caractere
+; Argumentos: descritor do arquivo
+;             endereço de memória de byte_arq para salvar o que foi lido
+; Retorno: (RAX) número de bytes lidos (0 a 4)
+;          byte_arq possui o que foi lido
+; ----------------------------------------------------------------------
+le_caractere_arquivo:
+
+    ; Gerenciamento da pilha
+    pop r8
+    pop rdi                 ; Guarda o descritor do arquivo
+    pop rsi                 ; Guarda o endereço de byte_arq
+    push r8
+
+    ; Lê o primeiro byte
+    push rsi
+    push rdi
+    push rsi
+    push rdi
+    call le_byte_arquivo
+    cmp rax, 0              ; Verifica se está no final do arquivo
+    jz .eof
+
+    ; Verifica quantos bytes devem lidos, no total
+    push [rsi]
+    call n_bytes_caractere
+    mov r9, rax             ; Iterador no loop
+    mov rbx, rax            ; Guarda o total de bytes lidos
+    pop rdi
+    pop rsi
+    mov rdx, 1
+
+    ; Lê os bytes que faltam
+    .loop:
+        dec r9                 ; r9 guarda quantos bytes faltam ler
+        cmp r9, 0              ; Se for zero, já leu todos os bytes necessários
+        jz .atualizar_rax
+        xor rax, rax
+        inc rsi                 ; Evita sobrescrever o caractere já lido
+        syscall
+        jmp .loop
+
+    .atualizar_rax:
+        mov rax, rbx            ; rax := número de bytes lidos
+        jmp .fim
+
+    .eof:
+        times 2 pop rbx         ; Libera a pilha para acessar o endereço de retorno
+
+    .fim:
+        ret
+
 
 ; ----------------------------------------------------
 ; Escreve o codepoint no arquivo de saída
@@ -421,9 +492,9 @@ grava_string_arquivo:
 
     ; Escreve os caracteres != \0 no arquivo
     .loop:
-        mov rax, [rsi]
-        cmp rax, 0          ; Verifica se é o caractere nulo; sem sim, sai do loop
+        cmp byte [rsi], 0   ; Verifica se é o caractere nulo; sem sim, sai do loop
         jz .fim
+        mov rax, 1
         syscall             ; Escreve o caractere atual no arquivo
         inc rsi             ; Atualiza o endereço para o próximo caractere
         jmp .loop
@@ -433,9 +504,8 @@ grava_string_arquivo:
         ret
 
 erro:
-    push msg_erro
+    pop rbx                 ; Garante que o endereço da string a ser imprimida esteja no topo da pilha
     call escreve_string
-    add rsp, 8
     mov rax, 60
     mov rdi, 1
     syscall
